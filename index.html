@@ -3,46 +3,111 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MySQL demo</title>
+  <title>Ismingizni qoldiring</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 480px; margin: 40px auto; padding: 0 16px; }
-    input { padding: 8px; width: 60%; }
-    button { padding: 8px 14px; }
+    body { font-family: system-ui, sans-serif; max-width: 480px; margin: 40px auto; padding: 0 16px; color: #222; }
+    form { display: flex; gap: 8px; }
+    input { flex: 1; padding: 10px; font-size: 16px; border: 1px solid #bbb; border-radius: 6px; }
+    button { padding: 10px 16px; font-size: 16px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; cursor: pointer; }
+    button:disabled { background: #93a7d8; cursor: wait; }
+    #status { min-height: 1.4em; margin: 10px 0; font-size: 14px; }
+    #status.error { color: #c0262d; }
+    #status.ok { color: #16803c; }
+    h2 { font-size: 18px; margin-top: 28px; }
+    ul { padding-left: 20px; }
     li { margin: 6px 0; }
     small { color: #666; }
+    .empty { color: #888; list-style: none; margin-left: -20px; }
   </style>
 </head>
 <body>
   <h1>Ismingizni qoldiring</h1>
-  <input id="name" placeholder="Ism" maxlength="100">
-  <button onclick="add()">Saqlash</button>
-  <ul id="list"></ul>
+  <form id="form" autocomplete="off">
+    <input id="name" name="name" placeholder="Ism" maxlength="100" required aria-label="Ism">
+    <button id="save" type="submit">Saqlash</button>
+  </form>
+  <p id="status" role="status" aria-live="polite"></p>
+
+  <h2>Saqlangan ismlar <small id="count"></small></h2>
+  <ul id="list"><li class="empty">Yuklanmoqda…</li></ul>
 
 <script>
-const API = "/.netlify/functions/api";
+const API = "/api/names";
+const form = document.getElementById("form");
+const input = document.getElementById("name");
+const button = document.getElementById("save");
+const statusEl = document.getElementById("status");
+const list = document.getElementById("list");
+const count = document.getElementById("count");
 
-async function load() {
-  const rows = await (await fetch(API)).json();
-  const ul = document.getElementById("list");
-  ul.innerHTML = "";
+function setStatus(text, type) {
+  statusEl.textContent = text;
+  statusEl.className = type || "";
+}
+
+function render(rows) {
+  list.innerHTML = "";
+  count.textContent = rows.length ? "(" + rows.length + ")" : "";
+  if (!rows.length) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "Hali hech kim ism qoldirmagan.";
+    list.appendChild(li);
+    return;
+  }
   rows.forEach(r => {
     const li = document.createElement("li");
     li.textContent = r.name + " ";
     const s = document.createElement("small");
-    s.textContent = "(" + new Date(r.created_at).toLocaleString() + ")";
+    s.textContent = "(" + new Date(r.created_at).toLocaleString("uz-UZ") + ")";
     li.appendChild(s);
-    ul.appendChild(li);
+    list.appendChild(li);
   });
 }
 
-async function add() {
-  const input = document.getElementById("name");
-  const name = input.value.trim();
-  if (!name) return;
-  await fetch(API, { method: "POST", body: JSON.stringify({ name }) });
-  input.value = "";
-  load();
+async function request(options) {
+  const res = await fetch(API, options);
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) throw new Error((data && data.error) || "Server xatosi (" + res.status + ")");
+  return data;
 }
+
+async function load() {
+  try {
+    render(await request());
+  } catch (err) {
+    list.innerHTML = "";
+    setStatus("Ro'yxatni yuklab bo'lmadi: " + err.message, "error");
+  }
+}
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = input.value.trim();
+  if (!name) {
+    setStatus("Iltimos, ismingizni kiriting.", "error");
+    input.focus();
+    return;
+  }
+  button.disabled = true;
+  setStatus("Saqlanmoqda…");
+  try {
+    const rows = await request({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    render(rows);
+    input.value = "";
+    setStatus("Ism saqlandi!", "ok");
+  } catch (err) {
+    setStatus("Saqlab bo'lmadi: " + err.message, "error");
+  } finally {
+    button.disabled = false;
+    input.focus();
+  }
+});
 
 load();
 </script>
